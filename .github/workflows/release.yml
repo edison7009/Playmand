@@ -1,4 +1,4 @@
-# Builds the Playmand desktop app for macOS. The app's source is not in this repository:
+# Builds the Playmand desktop app for macOS, Windows and Linux. The app's source is not in this repository:
 # it is the private repository's tag of the same name. A finished build waits as a draft until somebody publishes it.
 name: Release
 
@@ -17,20 +17,34 @@ permissions:
 
 concurrency: release
 
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  GH_REPO: ${{ github.repository }}
+
 jobs:
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 240 # Apple can take hours over a notarization
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
+  draft:
+    runs-on: ubuntu-latest
     steps:
       - name: Check the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then echo "::error::$TAG is already public"; exit 1; fi
 
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "Playmand $TAG" --notes "- **Mac**: Playmand.dmg (Apple silicon, macOS 13.5 or later)
+          - **Windows**: Playmand-setup.exe (64-bit Windows 10 or 11). It is not signed yet, so Windows may ask before it runs.
+          - **Linux**: Playmand.deb (64-bit Ubuntu 24.04 or later)"
+
+  macos:
+    needs: draft
+    runs-on: macos-latest
+    timeout-minutes: 240 # Apple can take hours over a notarization
+    steps:
       - name: Check out the source
         uses: actions/checkout@v5
         with:
@@ -81,12 +95,80 @@ jobs:
         run: python3 -B app/smoke.py app/dist/Playmand.dmg
 
       - name: Put it into a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           xcrun stapler validate app/dist/Playmand.dmg
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "Playmand $TAG" \
-            --notes "Playmand for Mac (Apple silicon, macOS 13.5 or later)."
           gh release upload "$TAG" app/dist/Playmand.dmg --clobber
 
       - name: Clean up
         if: always()
         run: rm -f "$RUNNER_TEMP/key.p8" "$RUNNER_TEMP/cert.p12"
+
+  windows:
+    needs: draft
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v5
+        with:
+          repository: edison7009/Playmand-secret-
+          ref: refs/tags/${{ env.TAG }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+
+      - name: Check the version
+        shell: bash
+        run: |
+          have=$(sed -n '/CFBundleShortVersionString/s/.*<string>\(.*\)<\/string>.*/\1/p' app/Info.plist)
+          [ "v$have" = "$TAG" ] || { echo "::error::the source is version $have, not $TAG"; exit 1; }
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Build, and make a game with the installer
+        shell: bash
+        run: app/windows/ci.sh
+
+      - name: Put it into the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          mv app/dist/Playmand_*_x64-setup.exe app/dist/Playmand-setup.exe # one name, so a link to the latest one stays the same
+          gh release upload "$TAG" app/dist/Playmand-setup.exe --clobber
+
+  linux:
+    needs: draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v5
+        with:
+          repository: edison7009/Playmand-secret-
+          ref: refs/tags/${{ env.TAG }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+
+      - name: Check the version
+        shell: bash
+        run: |
+          have=$(sed -n '/CFBundleShortVersionString/s/.*<string>\(.*\)<\/string>.*/\1/p' app/Info.plist)
+          [ "v$have" = "$TAG" ] || { echo "::error::the source is version $have, not $TAG"; exit 1; }
+
+      - name: Build, and make a game with the package
+        run: app/linux/ci.sh
+
+      - name: Put it into the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv app/dist/playmand_*_amd64.deb app/dist/Playmand.deb
+          gh release upload "$TAG" app/dist/Playmand.deb --clobber
