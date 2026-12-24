@@ -1,0 +1,92 @@
+# Builds the Playmand desktop app for macOS. The app's source is not in this repository:
+# it is the private repository's tag of the same name. A finished build waits as a draft until somebody publishes it.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build (the private repository must have it, too)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 240 # Apple can take hours over a notarization
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then echo "::error::$TAG is already public"; exit 1; fi
+
+      - name: Check out the source
+        uses: actions/checkout@v5
+        with:
+          repository: edison7009/Playmand-secret-
+          ref: refs/tags/${{ env.TAG }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+
+      - name: Check the version
+        run: |
+          have=$(plutil -extract CFBundleShortVersionString raw app/Info.plist)
+          [ "v$have" = "$TAG" ] || { echo "::error::the source is version $have, not $TAG"; exit 1; }
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Get the signing certificate ready
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          umask 077
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          curl -fsSL --retry 3 https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/g2.cer"
+          security import "$RUNNER_TEMP/g2.cer" -k "$keychain" || true # the runner may have it already
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          printf '%s\n' "$API_KEY_P8" > "$RUNNER_TEMP/key.p8"
+
+      - name: Build, sign and notarize
+        env:
+          NOTARY_KEY: ${{ runner.temp }}/key.p8
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash app/build.sh release
+
+      - name: Make a game with the installer
+        run: python3 -B app/smoke.py app/dist/Playmand.dmg
+
+      - name: Put it into a draft release
+        run: |
+          xcrun stapler validate app/dist/Playmand.dmg
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "Playmand $TAG" \
+            --notes "Playmand for Mac (Apple silicon, macOS 13.5 or later)."
+          gh release upload "$TAG" app/dist/Playmand.dmg --clobber
+
+      - name: Clean up
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8" "$RUNNER_TEMP/cert.p12"
