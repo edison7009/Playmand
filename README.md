@@ -2,7 +2,7 @@
 
 # Playmand
 
-Make small voxel games by telling your AI tool what you want, preview them on your Mac, and play them on [playmand.com](https://playmand.com).
+Make small voxel games by telling your AI tool what you want, preview them on your computer, and play them on [playmand.com](https://playmand.com).
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -12,7 +12,13 @@ Make small voxel games by telling your AI tool what you want, preview them on yo
 - Plays the game in a phone-sized preview, and checks it against the rules every Playmand game follows.
 - Sends the finished game in for review.
 
-It needs a Mac with Apple silicon and macOS 13.5 or later. Installers are published under [Releases](https://github.com/edison7009/Playmand/releases).
+| System | Download |
+| --- | --- |
+| Mac with Apple silicon, macOS 13.5 or later | [Playmand.dmg](https://github.com/edison7009/Playmand/releases/latest/download/Playmand.dmg) |
+| Windows 10 or 11, 64-bit | [Playmand-setup.exe](https://github.com/edison7009/Playmand/releases/latest/download/Playmand-setup.exe) |
+| Ubuntu 24.04 or later, 64-bit | [Playmand.deb](https://github.com/edison7009/Playmand/releases/latest/download/Playmand.deb) |
+
+The Windows installer is not signed yet. If Windows warns about an unknown publisher, choose “More info”, then “Run anyway”. On Windows and Linux, making games needs a processor with AVX2 (Intel since about 2013, AMD since about 2015).
 
 ## About this repository
 
