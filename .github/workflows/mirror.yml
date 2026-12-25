@@ -1,5 +1,5 @@
 # Copies the installers of a published release to two hosts in China, where GitHub is slow:
-#   https://cnb.cool/echobird/playmand-releases   https://gitcode.com/edison7009/playmand-releases
+#   https://cnb.cool/echobird/Playmand-releases   https://gitcode.com/edison7009/Playmand-releases
 # Each run replaces everything there with one commit: the newest installers and manifest.json, which playmand.com reads
 # before it sends anybody there. The release itself never waits for this. Secrets: CNB_TOKEN, GITCODE_TOKEN.
 name: Mirror to China
@@ -30,12 +30,12 @@ jobs:
         include:
           - host: CNB
             user: cnb
-            git: https://cnb.cool/echobird/playmand-releases.git
-            raw: https://cnb.cool/echobird/playmand-releases/-/git/raw/main/{}
+            git: https://cnb.cool/echobird/Playmand-releases.git
+            raw: https://cnb.cool/echobird/Playmand-releases/-/git/raw/main/{}
           - host: GitCode
             user: edison7009
-            git: https://gitcode.com/edison7009/playmand-releases.git
-            raw: https://api.gitcode.com/api/v5/repos/edison7009/playmand-releases/raw/{}?ref=main
+            git: https://gitcode.com/edison7009/Playmand-releases.git
+            raw: https://api.gitcode.com/api/v5/repos/edison7009/Playmand-releases/raw/{}?ref=main
     env:
       TAG: ${{ inputs.tag || github.event.release.tag_name }}
       GH_REPO: ${{ github.repository }}
@@ -63,11 +63,11 @@ jobs:
           host, token = os.environ["HOST"], os.environ["TOKEN"]
           about = "Playmand installers, a copy of github.com/edison7009/Playmand/releases"
           if host == "CNB":
-              root, there, make = "https://api.cnb.cool", "/echobird/playmand-releases", "/echobird/-/repos"
-              new = {"name": "playmand-releases", "visibility": "public", "description": about}
+              root, there, make = "https://api.cnb.cool", "/echobird/Playmand-releases", "/echobird/-/repos"
+              new = {"name": "Playmand-releases", "visibility": "public", "description": about}
           else:
-              root, there, make = "https://api.gitcode.com/api/v5", "/repos/edison7009/playmand-releases", "/user/repos"
-              new = {"name": "playmand-releases", "path": "playmand-releases", "private": False, "description": about}
+              root, there, make = "https://api.gitcode.com/api/v5", "/repos/edison7009/Playmand-releases", "/user/repos"
+              new = {"name": "Playmand-releases", "path": "Playmand-releases", "private": False, "description": about}
           def ask(path, body=None):
               headers = {"Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json"}
               try:
@@ -81,7 +81,7 @@ jobs:
               made = ask(make, new)
               print("making:", made)
               if made >= 300:
-                  raise SystemExit(f"::error::{host} did not let this token make playmand-releases ({made}): make it by hand, public and empty")
+                  raise SystemExit(f"::error::{host} did not let this token make Playmand-releases ({made}): make it by hand, public and empty")
           PY
 
       - name: Push
