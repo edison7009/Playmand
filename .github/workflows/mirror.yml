@@ -1,0 +1,109 @@
+# Copies the installers of a published release to two hosts in China, where GitHub is slow:
+#   https://cnb.cool/echobird/playmand-releases   https://gitcode.com/edison7009/playmand-releases
+# Each run replaces everything there with one commit: the newest installers and manifest.json, which playmand.com reads
+# before it sends anybody there. The release itself never waits for this. Secrets: CNB_TOKEN, GITCODE_TOKEN.
+name: Mirror to China
+run-name: Mirror ${{ inputs.tag || github.event.release.tag_name }}
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: a published release, like v0.0.3
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: mirror
+
+jobs:
+  mirror:
+    name: ${{ matrix.host }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: CNB
+            user: cnb
+            git: https://cnb.cool/echobird/playmand-releases.git
+            raw: https://cnb.cool/echobird/playmand-releases/-/git/raw/main/{}
+          - host: GitCode
+            user: edison7009
+            git: https://gitcode.com/edison7009/playmand-releases.git
+            raw: https://api.gitcode.com/api/v5/repos/edison7009/playmand-releases/raw/{}?ref=main
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Get the installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+          gh release view "$TAG" --json isDraft,publishedAt,assets > release.json
+          [ "$(jq .isDraft release.json)" = false ] || { echo "::error::$TAG is not public yet"; exit 1; }
+          mkdir out && gh release download "$TAG" --dir out
+          jq --arg v "${TAG#v}" '{version: $v, date: .publishedAt, files: [.assets[] | {key: .name, value: {size, sha256: (.digest | ltrimstr("sha256:"))}}] | from_entries}' release.json > out/manifest.json
+          jq -r '.files | to_entries[] | "\(.value.sha256)  \(.key)"' out/manifest.json > sums
+          [ "$(wc -l < sums)" = 4 ] && cd out && sha256sum -c ../sums
+
+      - name: Make the place for them, if there is none
+        env:
+          HOST: ${{ matrix.host }}
+          TOKEN: ${{ matrix.host == 'CNB' && secrets.CNB_TOKEN || secrets.GITCODE_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::the token for $HOST is not set: bash app/mirror-secrets.sh"; exit 1; }
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.request
+          host, token = os.environ["HOST"], os.environ["TOKEN"]
+          about = "Playmand installers, a copy of github.com/edison7009/Playmand/releases"
+          if host == "CNB":
+              root, there, make = "https://api.cnb.cool", "/echobird/playmand-releases", "/echobird/-/repos"
+              new = {"name": "playmand-releases", "visibility": "public", "description": about}
+          else:
+              root, there, make = "https://api.gitcode.com/api/v5", "/repos/edison7009/playmand-releases", "/user/repos"
+              new = {"name": "playmand-releases", "path": "playmand-releases", "private": False, "description": about}
+          def ask(path, body=None):
+              headers = {"Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json"}
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(root + path, body and json.dumps(body).encode(), headers), timeout=30) as r:
+                      return r.status
+              except urllib.error.HTTPError as e:
+                  return e.code
+          found = ask(there)
+          print("looking:", found)
+          if found == 404:
+              made = ask(make, new)
+              print("making:", made)
+              if made >= 300:
+                  raise SystemExit(f"::error::{host} did not let this token make playmand-releases ({made}): make it by hand, public and empty")
+          PY
+
+      - name: Push
+        env:
+          TOKEN: ${{ matrix.host == 'CNB' && secrets.CNB_TOKEN || secrets.GITCODE_TOKEN }}
+        run: |
+          auth=$(printf '%s:%s' "${{ matrix.user }}" "$TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          cd out
+          printf '# Playmand %s\n\nA copy of the [official release](https://github.com/%s/releases/tag/%s), replaced with each new one.\n' "$TAG" "$GH_REPO" "$TAG" > README.md
+          git init -q -b main
+          git add -A
+          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -q -m "Playmand $TAG"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth"
+          for i in 1 2 3; do git push --force "${{ matrix.git }}" main && exit 0; sleep $((i * 15)); done
+          exit 1
+
+      - name: Check that anybody can download each of them
+        env:
+          RAW: ${{ matrix.raw }}
+        run: |
+          mkdir back && cd back
+          jq -r '.files | keys[]' ../out/manifest.json | while read -r f; do curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$f" "${RAW/\{\}/$f}"; done
+          sha256sum -c ../sums
+          curl -fsSL "${RAW/\{\}/manifest.json}" | jq -e --arg v "${TAG#v}" '.version == $v'
