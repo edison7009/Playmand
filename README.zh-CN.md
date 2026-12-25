@@ -12,11 +12,14 @@
 - 在手机大小的画面里试玩，并按 Playmand 的统一规则检查。
 - 做好的游戏可以提交审核。
 
-| 系统 | 下载 |
+在[最新版本](https://github.com/edison7009/Playmand/releases/latest)里下载：
+
+| 系统 | 文件 |
 | --- | --- |
-| 苹果芯片的 Mac，macOS 13.5 或更高 | [Playmand.dmg](https://github.com/edison7009/Playmand/releases/latest/download/Playmand.dmg) |
-| Windows 10 或 11，64 位 | [Playmand-setup.exe](https://github.com/edison7009/Playmand/releases/latest/download/Playmand-setup.exe) |
-| Ubuntu 24.04 或更高，64 位 | [Playmand.deb](https://github.com/edison7009/Playmand/releases/latest/download/Playmand.deb) |
+| 苹果芯片的 Mac，macOS 13.5 或更高 | `…_macOS_arm64.dmg` |
+| Windows 10 或 11，64 位 | `…_Windows_x64-setup.exe` |
+| Ubuntu 24.04 或更高，64 位 | `…_Linux_x64.deb` |
+| Fedora，64 位 | `…_Linux_x64.rpm` |
 
 Windows 安装包还没有签名。如果提示“未知发布者”，点“更多信息”，再点“仍要运行”。在 Windows 和 Linux 上造游戏，处理器需要支持 AVX2（大约 2013 年以后的 Intel、2015 年以后的 AMD）。
 
