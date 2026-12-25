@@ -38,7 +38,7 @@ jobs:
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "Playmand $TAG" --notes "- **Mac**: Playmand.dmg (Apple silicon, macOS 13.5 or later)
           - **Windows**: Playmand-setup.exe (64-bit Windows 10 or 11). It is not signed yet, so Windows may ask before it runs.
-          - **Linux**: Playmand.deb (64-bit Ubuntu 24.04 or later)"
+          - **Linux**: Playmand.deb (64-bit Ubuntu 24.04 or later) or Playmand.rpm (64-bit Fedora)"
 
   macos:
     needs: draft
@@ -163,7 +163,7 @@ jobs:
           have=$(sed -n '/CFBundleShortVersionString/s/.*<string>\(.*\)<\/string>.*/\1/p' app/Info.plist)
           [ "v$have" = "$TAG" ] || { echo "::error::the source is version $have, not $TAG"; exit 1; }
 
-      - name: Build, and make a game with the package
+      - name: Build, and make a game with the packages
         run: app/linux/ci.sh
 
       - name: Put it into the draft release
@@ -171,4 +171,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv app/dist/playmand_*_amd64.deb app/dist/Playmand.deb
-          gh release upload "$TAG" app/dist/Playmand.deb --clobber
+          mv app/dist/playmand-*.x86_64.rpm app/dist/Playmand.rpm
+          gh release upload "$TAG" app/dist/Playmand.deb app/dist/Playmand.rpm --clobber
